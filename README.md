@@ -27,3 +27,31 @@ Overlay'ler yalnızca oyun pistteyken görünür. Sistem tepsisindeki sarı ikon
 - exe imzasız olduğu için Windows SmartScreen uyarı verebilir (More info → Run anyway). Tek dosya olduğu için ilk açılış birkaç saniye sürebilir.
 
 > **Onemli:** exe'yi uretirken `lmu_reader` klasoru `lmu_hybrid.py` ile ayni yerde olmali (zip'in tamamini cikar). Yalniz `lmu_hybrid.py`'yi kopyalarsan exe "No module named 'lmu_reader'" hatasi verir.
+
+
+## Corner Coach ve Apex esintili geliştirmeler
+
+Mevcut Python/PySide6 mimarisi korunarak aşağıdaki özellikler eklendi:
+
+- **Corner Coach:** Temiz turlarda hız, fren, gaz ve direksiyon verisini pist mesafesine göre kaydeder. Aynı araç/pist kombinasyonunda en hızlı temiz turu referans alır. Sonraki turlarda yaklaşan virajı, frenleme veya turn-in noktasına mesafeyi, o noktadaki hedef hızı, apex hızını, anlık hız farkını ve referans tura göre canlı tur zamanı farkını gösterir. Fren kullanmadan dönülen lift/coast virajlarını da direksiyon hareketinden öğrenebilir.
+- **Track Map:** LMU scoring verisindeki araç dünya koordinatlarından pist haritasını öğrenir, yerel diske kaydeder ve araçları harita üzerinde gösterir. Öğrenilmiş viraj numaraları haritaya işaretlenir.
+- **Standings:** LMU sıralamasını çok sınıflı renk işaretleriyle ve oyuncunun etrafındaki pozisyonları gösterecek şekilde sunar.
+- **In-Car Settings:** TC, TC Cut, ABS, arka fren dağılımı ve motor haritasını gösterir; değişen değerleri kısa süre vurgular.
+- **Inputs:** Gaz/fren/direksiyon geçmişi, ABS aktivitesi ve basit yüksek devir vites uyarısı içerir.
+- **Görünüm ayarları:** Sistem tepsisinden her overlay'in ön plan ve arka plan opaklığı ayrı ayrı ayarlanabilir. Tüm overlay'ler taşınabilir, boyutlandırılabilir ve kapatılabilir.
+
+Viraj profilleri `~/.lmu_hybrid/corners/`, pist haritaları `~/.lmu_hybrid/maps/` altında saklanır. Profil, LMU'nun bildirdiği araç adı ile pist adı/uzunluğuna göre ayrılır. Virajlar öğrenildikleri sıraya göre T1, T2 şeklinde numaralanır; bunlar resmi pist isimleri değildir. Frenleme/turn-in noktası, öğrenilmiş referans turdan gelen kişisel bir referanstır ve garanti edilen optimum değildir. Lastik durumu, yağmur, yakıt yükü, ayar değişikliği ve trafik gerçek fren mesafesini değiştirebilir; önerileri pistte doğrulayın.
+
+İlk temiz turdan önce Corner Coach tahmini hız veya fren noktası üretmez. Profil oluşturulduktan sonra aynı araç/pist kombinasyonunda referans kullanılabilir. `python lmu_hybrid.py --demo` komutuyla yeni arayüzler sentetik veriyle denenebilir; demo gerçek frenleme verisi veya gerçek pist referansı değildir.
+
+Bu sürüm Apex Overlays'in özellik davranışlarından esinlenerek mevcut uygulamanın mimarisinde yeniden uygulanmıştır; Apex'in Rust/Tauri arayüzü, fontları, logoları veya topluluk pist/veri dosyaları kopyalanmamıştır. OBS browser-source sunucusu, canlı hava durumu/forecast, resmi viraj adları ve çoklu overlay kopyaları bu sürümde bulunmaz.
+
+## Testler
+
+Telemetri öğrenme motorlarının PySide6 gerektirmeyen birim testleri:
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+Arayüzü gerçek LMU ile doğrulamak için Windows'ta PySide6 ve çalışan oyun gerekir. Bu paket ortamında GUI/oyun entegrasyonu çalıştırılmadı.
