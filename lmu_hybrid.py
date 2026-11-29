@@ -14,6 +14,7 @@ import json
 import math
 import os
 import sys
+import time
 from collections import deque
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
@@ -24,8 +25,10 @@ CFG_PATH = os.path.join(os.path.expanduser("~"), ".lmu_hybrid.json")
 DATA_DIR = os.path.join(os.path.expanduser("~"), ".lmu_hybrid")
 from corner_coach import CornerCoach
 from track_map import TrackMapRecorder
-YELLOW, WHITE, GREY = "#facc15", "#e8e8e8", "#8a8a93"
-CLASS_COLORS = ["#ef4444", "#3b82f6", "#22c55e", "#f59e0b", "#a855f7", "#06b6d4"]
+from control_panel import ControlPanel
+from extra_widgets import (DashWidget, FuelCalcWidget, GForceWidget, PedalTraceWidget, ShiftLightsWidget,
+                           StartLightsWidget, SteeringWidget, WeatherWidget)
+from overlay_base import CLASS_COLORS, GREY, WHITE, YELLOW, Overlay
 
 
 # ----------------------------------------------------------------- data ----
@@ -78,6 +81,14 @@ def build_snapshot(root):
                       motor_map_max=int(t.mMotorMapMax)),
         throttle=t.mUnfilteredThrottle, brake=t.mUnfilteredBrake,
         steer=t.mUnfilteredSteering, abs_active=bool(t.mABSActive),
+        # LMU local axes: +x left, +z rearwards -> lat_g > 0 = turning right, long_g > 0 = accelerating
+        lat_g=-t.mLocalAccel.x / 9.81, long_g=-t.mLocalAccel.z / 9.81,
+        oil_temp=float(t.mEngineOilTemp), water_temp=float(t.mEngineWaterTemp),
+        session=int(si.mSession), game_phase=int(si.mGamePhase),
+        start_light=int(si.mStartLight), num_red=int(si.mNumRedLights),
+        max_laps=int(si.mMaxLaps), session_time_left=float(si.mSessionTimeRemaining),
+        weather=dict(air=float(si.mAmbientTemp), track=float(si.mTrackTemp),
+                     rain=float(si.mRaining), wet=float(si.mAvgPathWetness)),
         lap=t.mLapNumber, lap_valid=not bool(t.mLapInvalidated),
         elapsed_time=float(t.mElapsedTime), lap_start_time=float(t.mLapStartET),
         last_lap_time=float(me_info.mLastLapTime) if me_info is not None else 0.0,
@@ -146,6 +157,11 @@ class DemoSource:
             player_dist=my_dist, player_pos=(850 * math.cos(my_dist / L * math.tau), 530 * math.sin(my_dist / L * math.tau)),
             speed=speed, gear=4 + int(throttle * 2), rpm=8500 * (0.72 + 0.2 * throttle), rpm_max=9000,
             throttle=throttle, brake=braking, steer=steer, abs_active=braking > 0.75,
+            lat_g=steer * 5.0, long_g=-braking * 2.5 + throttle * 0.6,
+            oil_temp=104.0, water_temp=82.0, session=10, num_red=5,
+            game_phase=4 if t < 5.5 else 5, start_light=min(5, int(t) + 1) if t < 5.5 else 0,
+            max_laps=2147483647, session_time_left=1800.0 - t,
+            weather=dict(air=22.0, track=31.0, rain=0.0, wet=0.1 + 0.05 * math.sin(t)),
             lap=lap, lap_valid=True, elapsed_time=t, lap_start_time=lap_start,
             last_lap_time=L / player_progress_speed, on_track=True, in_pits=False,
             fuel=90 - (t % 40), fuel_cap=105.0, energy=1 - (t % 40) / 45,
@@ -174,80 +190,6 @@ class Tracker:
 
 
 # -------------------------------------------------------------- widgets ----
-class Overlay(QWidget):
-    name, W, H = "base", 300, 100
-
-    def __init__(self, cfg):
-        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        c = cfg.get(self.name, {})
-        self.scale = c.get("scale", 1.0)
-        self.enabled = c.get("on", getattr(self, "DEFAULT_ON", True))
-        self.opacity = max(10, min(100, int(c.get("opacity", 100))))
-        self.background_opacity = max(0, min(100, int(c.get("background_opacity", 78))))
-        self.snap, self.edit, self.drag = None, False, None
-        self.move(c.get("x", getattr(self, "DEFAULT_X", 60)),
-                  c.get("y", getattr(self, "DEFAULT_Y", 60)))
-        self.resize(int(self.W * self.scale), int(self.H * self.scale))
-        self.setWindowFlag(Qt.WindowTransparentForInput, True)  # click-through
-
-    def state(self):
-        return dict(x=self.x(), y=self.y(), scale=self.scale, on=self.enabled,
-                    opacity=self.opacity, background_opacity=self.background_opacity)
-
-    def set_edit(self, on):
-        self.edit = on
-        self.setWindowFlag(Qt.WindowTransparentForInput, not on)
-        if self.enabled:
-            self.show()
-
-    def mousePressEvent(self, e):
-        if self.edit:
-            self.drag = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
-
-    def mouseMoveEvent(self, e):
-        if self.edit and self.drag is not None:
-            self.move(e.globalPosition().toPoint() - self.drag)
-
-    def wheelEvent(self, e):
-        if self.edit:
-            self.scale = min(3.0, max(0.5, self.scale + e.angleDelta().y() / 1200))
-            self.resize(int(self.W * self.scale), int(self.H * self.scale))
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setOpacity(self.opacity / 100.0)
-        bg_alpha = 245 if self.edit else int(255 * self.background_opacity / 100)
-        p.setBrush(QColor(14, 14, 18, bg_alpha))
-        p.setPen(QPen(QColor(YELLOW), 2) if self.edit else Qt.NoPen)
-        p.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 8, 8)
-        p.scale(self.scale, self.scale)
-        if self.snap:
-            self.draw(p, self.snap)
-        else:
-            self.txt(p, 12, 10, "Waiting for LMU...", color=GREY, w=self.W)
-
-    def txt(self, p, x, y, s, size=13, color=WHITE, bold=False, w=120, align=Qt.AlignLeft):
-        f = QFont("Segoe UI")
-        f.setPixelSize(size)
-        f.setBold(bold)
-        p.setFont(f)
-        p.setPen(QColor(color))
-        p.drawText(QRectF(x, y, w, size + 8), align | Qt.AlignVCenter, s)
-
-    def bar(self, p, x, y, w, h, frac, color, vertical=False):
-        frac = min(1.0, max(0.0, frac))
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 30))
-        p.drawRoundedRect(QRectF(x, y, w, h), 3, 3)
-        p.setBrush(QColor(color))
-        if vertical:
-            p.drawRoundedRect(QRectF(x, y + h * (1 - frac), w, h * frac), 3, 3)
-        else:
-            p.drawRoundedRect(QRectF(x, y, w * frac, h), 3, 3)
-
-
 def fmt_gap(sec):
     return f"{sec:+.1f}"
 
@@ -589,22 +531,36 @@ class SettingsWidget(Overlay):
 
 
 # ------------------------------------------------------------------ app ----
+# Repaint-rate caps per overlay (Hz). Anything not listed uses its class default;
+# 100000 = repaint on every data tick.
+RATES = {"inputs": 100000, "relative": 10, "standings": 5, "track_map": 15, "fuel": 5,
+         "tyres": 5, "settings": 30, "corner_coach": 30}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", action="store_true", help="use fake data")
-    ap.add_argument("--hz", type=int, default=20, help="update rate (default 20)")
+    ap.add_argument("--hz", type=int, default=0, help="data rate in Hz (default: saved value, else 60)")
+    ap.add_argument("--tray", action="store_true", help="start minimised to the tray")
     args = ap.parse_args()
 
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
+    app.setStyle("Fusion")
     try:
         cfg = json.load(open(CFG_PATH))
     except Exception:
         cfg = {}
+    hz = [max(10, min(240, args.hz or int(cfg.get("_app", {}).get("hz", 60))))]
 
     wins = [RelativeWidget(cfg), FuelWidget(cfg), TyresWidget(cfg), InputsWidget(cfg),
-            TrackMapWidget(cfg), CornerCoachWidget(cfg), StandingsWidget(cfg), SettingsWidget(cfg)]
-    fuel_win = wins[1]
+            TrackMapWidget(cfg), CornerCoachWidget(cfg), StandingsWidget(cfg), SettingsWidget(cfg),
+            DashWidget(cfg), ShiftLightsWidget(cfg), GForceWidget(cfg), PedalTraceWidget(cfg),
+            SteeringWidget(cfg), FuelCalcWidget(cfg), StartLightsWidget(cfg), WeatherWidget(cfg)]
+    for w in wins:
+        w.REFRESH_HZ = RATES.get(w.name, w.REFRESH_HZ)
+        w._last = 0.0
+    fuel_win = next(w for w in wins if w.name == "fuel")
     map_recorder = TrackMapRecorder(os.path.join(DATA_DIR, "maps"))
     coach_engine = CornerCoach(os.path.join(DATA_DIR, "corners"))
     try:
@@ -615,18 +571,26 @@ def main():
                              "exe'yi de bu klasorden uretmelisin (build.bat).")
         return
     fuel_t, energy_t = Tracker("fuel"), Tracker("energy")
+    edit = [False]
 
     def save():
+        data = {w.name: w.state() for w in wins}
+        data["_app"] = {"hz": hz[0]}
         try:
-            json.dump({w.name: w.state() for w in wins}, open(CFG_PATH, "w"), indent=1)
+            json.dump(data, open(CFG_PATH, "w"), indent=1)
         except OSError:
             pass
 
+    stats = dict(n=0, t0=time.perf_counter(), busy=0.0)
+
     def tick():
+        t0 = time.perf_counter()
         snap = src.read()
         if snap:
             fuel_win.fuel_avg = fuel_t.update(snap)
             fuel_win.energy_avg = energy_t.update(snap)
+            snap["fuel_avg"], snap["energy_avg"] = fuel_win.fuel_avg, fuel_win.energy_avg
+            snap["fuel_last"] = fuel_t.hist[-1] if fuel_t.hist else None
             map_recorder.update(snap)
             snap["track_map"] = map_recorder.map
             snap["track_map_progress"] = map_recorder.progress()
@@ -635,54 +599,98 @@ def main():
         for w in wins:
             w.snap = snap
             want = w.enabled and (snap is not None or w.edit or args.demo)
+            if want and snap is not None and not w.edit:
+                want = w.auto_visible(snap)
             if want != w.isVisible():
                 w.setVisible(want)
-            if want:
+            if want and t0 - w._last >= 0.8 / min(w.REFRESH_HZ, hz[0]):
                 w.update()
+                w._last = t0
+        stats["n"] += 1
+        stats["busy"] += time.perf_counter() - t0
+        if t0 - stats["t0"] >= 1.0:
+            rate = stats["n"] / (t0 - stats["t0"])
+            ms = stats["busy"] / stats["n"] * 1000
+            panel.set_stats(f"okunan: {rate:.0f} Hz \u00b7 {ms:.1f} ms/tick")
+            if args.demo:
+                panel.set_status("DEMO", "#38bdf8")
+            elif snap is None:
+                panel.set_status("LMU bekleniyor", "#facc15")
+            else:
+                panel.set_status("LMU bağlı", "#22c55e")
+            stats.update(n=0, t0=t0, busy=0.0)
 
     timer = QTimer()
+    timer.setTimerType(Qt.PreciseTimer)
     timer.timeout.connect(tick)
-    timer.start(max(10, 1000 // args.hz))
+    timer.start(max(1, round(1000 / hz[0])))
+
+    def set_edit(on):
+        edit[0] = on
+        for w in wins:
+            w.set_edit(on)
+        if not on:
+            save()
+        panel.set_edit(on)
+        edit_act.blockSignals(True)
+        edit_act.setChecked(on)
+        edit_act.blockSignals(False)
+
+    def toggle(w, on):
+        w.enabled = on
+        save()
+
+    def set_background(w, v):
+        w.background_opacity = v
+        w.update()
+        save()
+
+    def set_hz(v):
+        hz[0] = int(v)
+        timer.setInterval(max(1, round(1000 / hz[0])))
+        save()
+
+    def all_toggle(on):
+        for w in wins:
+            w.enabled = on
+        save()
+        panel.sync(wins, edit[0])
+
+    def reset_positions():
+        for w in wins:
+            w.scale = 1.0
+            w.resize(w.W, w.H)
+            w.move(getattr(w, "DEFAULT_X", 60), getattr(w, "DEFAULT_Y", 60))
+        save()
+
+    def quit_app():
+        save()
+        app.quit()
+
+    panel = ControlPanel(wins, hz[0], toggle, set_background, set_edit, set_hz, all_toggle,
+                         reset_positions, quit_app)
+
+    def show_panel():
+        panel.show()
+        panel.raise_()
+        panel.activateWindow()
 
     pm = QPixmap(32, 32)
     pm.fill(QColor(YELLOW))
     tray = QSystemTrayIcon(QIcon(pm))
     menu = QMenu()
-    edit_act = QAction("Edit mode (drag / wheel = resize)", checkable=True)
-
-    def toggle_edit(on):
-        for w in wins:
-            w.set_edit(on)
-        if not on:
-            save()
-    edit_act.toggled.connect(toggle_edit)
+    menu.addAction("Kontrol panelini aç", show_panel)
+    edit_act = QAction("Düzenleme modu", checkable=True)
+    edit_act.toggled.connect(set_edit)
     menu.addAction(edit_act)
-    for w in wins:
-        a = QAction(f"Show {w.name}", checkable=True, checked=w.enabled)
-        a.toggled.connect(lambda on, w=w: (setattr(w, "enabled", on), save()))
-        menu.addAction(a)
-    opacity_menu = menu.addMenu("Overlay appearance")
-    for w in wins:
-        sub = opacity_menu.addMenu(w.name.replace("_", " ").title())
-        def set_overlay_opacity(w=w):
-            value, ok = QInputDialog.getInt(None, "Overlay opacity", f"{w.name} opacity (%)", w.opacity, 10, 100, 5)
-            if ok:
-                w.opacity = value
-                w.update()
-                save()
-        def set_background_opacity(w=w):
-            value, ok = QInputDialog.getInt(None, "Background opacity", f"{w.name} background (%)", w.background_opacity, 0, 100, 5)
-            if ok:
-                w.background_opacity = value
-                w.update()
-                save()
-        sub.addAction("Text and elements opacity…", set_overlay_opacity)
-        sub.addAction("Background opacity…", set_background_opacity)
     menu.addSeparator()
-    menu.addAction("Quit", lambda: (save(), app.quit()))
+    menu.addAction("Çıkış", quit_app)
     tray.setContextMenu(menu)
     tray.setToolTip("LMU Hybrid Overlay")
+    tray.activated.connect(lambda r: show_panel() if r in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
     tray.show()
+    if not args.tray:
+        show_panel()
     sys.exit(app.exec())
 
 
