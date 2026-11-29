@@ -12,21 +12,11 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install pyside6 pyinstaller
-      - name: Build exe
-        shell: pwsh
-        run: |
-          $d = (Get-ChildItem -Recurse -Filter lmu_hybrid.py | Select-Object -First 1).DirectoryName
-          Set-Location $d
-          if (-not (Test-Path lmu_reader)) {
-            New-Item -ItemType Directory lmu_reader | Out-Null
-            foreach ($f in 'lmu_data.py','lmu_mmap.py','__init__.py','LICENSE-pyLMUSharedMemory.txt') {
-              if (Test-Path $f) { Move-Item $f lmu_reader/ }
-            }
-          }
-          python -m PyInstaller --onefile --noconsole --name LMUHybrid --paths . --hidden-import lmu_reader.lmu_data --hidden-import lmu_reader.lmu_mmap lmu_hybrid.py
-          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE/out" | Out-Null
-          Copy-Item dist/LMUHybrid.exe "$env:GITHUB_WORKSPACE/out/"
+      - run: >
+          python -m PyInstaller --onefile --noconsole --name LMUHybrid
+          --hidden-import lmu_reader.lmu_data --hidden-import lmu_reader.lmu_mmap
+          lmu_hybrid.py
       - uses: actions/upload-artifact@v4
         with:
           name: LMUHybrid-windows
-          path: out/LMUHybrid.exe
+          path: dist/LMUHybrid.exe
