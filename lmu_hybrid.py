@@ -18,7 +18,7 @@ from collections import deque
 
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 
 CFG_PATH = os.path.join(os.path.expanduser("~"), ".lmu_hybrid.json")
 YELLOW, WHITE, GREY = "#facc15", "#e8e8e8", "#8a8a93"
@@ -309,7 +309,13 @@ def main():
 
     wins = [RelativeWidget(cfg), FuelWidget(cfg), TyresWidget(cfg), InputsWidget(cfg)]
     fuel_win = wins[1]
-    src = DemoSource() if args.demo else LiveSource()
+    try:
+        src = DemoSource() if args.demo else LiveSource()
+    except ImportError:
+        QMessageBox.critical(None, 'LMU Hybrid',
+                             "'lmu_reader' klasoru bulunamadi.\nlmu_hybrid.py ile ayni klasorde olmali; "
+                             "exe'yi de bu klasorden uretmelisin (build.bat).")
+        return
     fuel_t, energy_t = Tracker("fuel"), Tracker("energy")
 
     def save():

@@ -25,3 +25,5 @@ Overlay'ler yalnızca oyun pistteyken görünür. Sistem tepsisindeki sarı ikon
 - **Kendi PC'nde:** `build.bat` dosyasına çift tıkla (Python sadece bu adım için bir kez gerekir). Sonuç: `dist\LMUHybrid.exe`, Python istemez.
 - **Hiç Python kurmadan:** klasörü bir GitHub reposuna yükle, *Actions → Build exe → Run workflow* de, bitince `LMUHybrid-windows` dosyasını indir.
 - exe imzasız olduğu için Windows SmartScreen uyarı verebilir (More info → Run anyway). Tek dosya olduğu için ilk açılış birkaç saniye sürebilir.
+
+> **Onemli:** exe'yi uretirken `lmu_reader` klasoru `lmu_hybrid.py` ile ayni yerde olmali (zip'in tamamini cikar). Yalniz `lmu_hybrid.py`'yi kopyalarsan exe "No module named 'lmu_reader'" hatasi verir.
