@@ -29,6 +29,7 @@ from control_panel import ControlPanel
 from extra_widgets import (DashWidget, FuelCalcWidget, GForceWidget, PedalTraceWidget, ShiftLightsWidget,
                            StartLightsWidget, SteeringWidget, WeatherWidget)
 from overlay_base import CLASS_COLORS, GREY, WHITE, YELLOW, Overlay
+from perf_box import LapTimerBox, DeltaBox
 
 
 # ----------------------------------------------------------------- data ----
@@ -91,6 +92,7 @@ def build_snapshot(root):
                      rain=float(si.mRaining), wet=float(si.mAvgPathWetness)),
         lap=t.mLapNumber, lap_valid=not bool(t.mLapInvalidated),
         elapsed_time=float(t.mElapsedTime), lap_start_time=float(t.mLapStartET),
+        delta_best=float(t.mDeltaBest),
         last_lap_time=float(me_info.mLastLapTime) if me_info is not None else 0.0,
         on_track=on_track, in_pits=any(c["pit"] and c["me"] for c in cars),
         fuel=t.mFuel, fuel_cap=t.mFuelCapacity,
@@ -163,6 +165,7 @@ class DemoSource:
             max_laps=2147483647, session_time_left=1800.0 - t,
             weather=dict(air=22.0, track=31.0, rain=0.0, wet=0.1 + 0.05 * math.sin(t)),
             lap=lap, lap_valid=True, elapsed_time=t, lap_start_time=lap_start,
+            delta_best=0.58 * math.sin(t * 0.72),
             last_lap_time=L / player_progress_speed, on_track=True, in_pits=False,
             fuel=90 - (t % 40), fuel_cap=105.0, energy=1 - (t % 40) / 45,
             tyres=[dict(temp=85 + 5 * math.sin(t), press=138 + i,
@@ -533,7 +536,7 @@ class SettingsWidget(Overlay):
 # ------------------------------------------------------------------ app ----
 # Repaint-rate caps per overlay (Hz). Anything not listed uses its class default;
 # 100000 = repaint on every data tick.
-RATES = {"inputs": 100000, "relative": 10, "standings": 5, "track_map": 15, "fuel": 5,
+RATES = {"inputs": 100000, "lap_timer_box": 100000, "delta_box": 100000, "relative": 10, "standings": 5, "track_map": 15, "fuel": 5,
          "tyres": 5, "settings": 30, "corner_coach": 30}
 
 
@@ -553,10 +556,22 @@ def main():
         cfg = {}
     hz = [max(10, min(240, args.hz or int(cfg.get("_app", {}).get("hz", 60))))]
 
-    wins = [RelativeWidget(cfg), FuelWidget(cfg), TyresWidget(cfg), InputsWidget(cfg),
+    wins = [LapTimerBox(cfg), DeltaBox(cfg), RelativeWidget(cfg), FuelWidget(cfg), TyresWidget(cfg), InputsWidget(cfg),
             TrackMapWidget(cfg), CornerCoachWidget(cfg), StandingsWidget(cfg), SettingsWidget(cfg),
             DashWidget(cfg), ShiftLightsWidget(cfg), GForceWidget(cfg), PedalTraceWidget(cfg),
             SteeringWidget(cfg), FuelCalcWidget(cfg), StartLightsWidget(cfg), WeatherWidget(cfg)]
+    # Fail visibly rather than silently omitting the Racelogic controls from the panel.
+    loaded_widget_names = {w.name for w in wins}
+    required_racelogic = {"lap_timer_box", "delta_box"}
+    missing_racelogic = sorted(required_racelogic - loaded_widget_names)
+    if missing_racelogic:
+        QMessageBox.critical(
+            None,
+            "LMU Hybrid – Racelogic yüklenemedi",
+            "Racelogic cihazları uygulamaya eklenmemiş: " + ", ".join(missing_racelogic)
+            + "\nProjeyi güncel tam ZIP içinden yeniden derleyin."
+        )
+        return
     for w in wins:
         w.REFRESH_HZ = RATES.get(w.name, w.REFRESH_HZ)
         w._last = 0.0

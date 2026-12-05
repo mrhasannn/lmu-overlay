@@ -6,6 +6,8 @@ from PySide6.QtWidgets import (QAbstractButton, QComboBox, QFrame, QHBoxLayout, 
 
 # overlay name -> (title, description, category)
 META = {
+    "lap_timer_box": ("Racelogic Lap Timer", "Canlı tur süresi ve tamamlanan tur sayısı", "Racelogic"),
+    "delta_box": ("Racelogic Delta", "En iyi tura göre canlı delta ve gösterge skalası", "Racelogic"),
     "dash": ("Dash", "Vites, hız, devir, lastikler, yakıt ve enerji", "Sürüş"),
     "shift_lights": ("Shift lights", "Devre göre vites uyarı ışıkları", "Sürüş"),
     "inputs": ("Inputs", "Gaz, fren, direksiyon ve kısa iz grafiği", "Sürüş"),
@@ -23,7 +25,7 @@ META = {
     "tyres": ("Tyres", "Lastik sıcaklığı, basınç, aşınma", "Araç"),
     "settings": ("In-car settings", "TC, ABS, fren dengesi, motor haritası", "Araç"),
 }
-CATEGORIES = ("Sürüş", "Yarış", "Pist", "Araç")
+CATEGORIES = ("Racelogic", "Sürüş", "Yarış", "Pist", "Araç")
 HZ_CHOICES = (30, 60, 90, 120, 144)
 
 QSS = """
@@ -92,7 +94,7 @@ class ControlPanel(QWidget):
         col = QVBoxLayout()
         t = QLabel("LMU Hybrid")
         t.setObjectName("title")
-        sub = QLabel("Le Mans Ultimate overlay paneli")
+        sub = QLabel("Le Mans Ultimate · Racelogic Lap Timer + Delta")
         sub.setObjectName("muted")
         col.addWidget(t)
         col.addWidget(sub)
